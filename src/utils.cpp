@@ -1,4 +1,8 @@
 #include "utils.hpp"
+
+#include <Geode/binding/PlayLayer.hpp>
+#include <Geode/binding/PauseLayer.hpp>
+
 using namespace geode::prelude;
 
 void zoomPlayLayer(CCNode* playLayer, float delta, CCPoint screenAnchor) {
@@ -56,4 +60,31 @@ void clampPlayLayerPos(CCNode* playLayer) {
 float clamp(float d, float min, float max) {
 	const float t = d < min ? min : d;
 	return t > max ? max : t;
+}
+
+// Looks for a direct child of the scene by its type. Only live children of the current scene are touched.
+template <class T>
+static CCNode* findSceneChildByType(CCScene* scene) {
+	CCObject* child = nullptr;
+	CCARRAY_FOREACH(scene->getChildren(), child) {
+		if (auto node = typeinfo_cast<T*>(child)) return node;
+	}
+
+	return nullptr;
+}
+
+CCNode* getPlayLayerNode() {
+	auto scene = CCScene::get();
+	if (!scene) return nullptr;
+
+	if (auto node = scene->getChildByID("PlayLayer")) return node;
+	return findSceneChildByType<PlayLayer>(scene);
+}
+
+CCNode* getPauseLayerNode() {
+	auto scene = CCScene::get();
+	if (!scene) return nullptr;
+
+	if (auto node = scene->getChildByID("PauseLayer")) return node;
+	return findSceneChildByType<PauseLayer>(scene);
 }

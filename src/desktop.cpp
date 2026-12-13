@@ -9,15 +9,15 @@
 #include <Geode/modify/PauseLayer.hpp>
 #include <Geode/modify/CCKeyboardDispatcher.hpp>
 #include <Geode/modify/CCMouseDispatcher.hpp>
-#include <Geode/modify/PlayLayer.hpp>
 #ifdef GEODE_IS_WINDOWS
+// GetAsyncKeyState / VK_MBUTTON come from here. Geode 6 trimmed the headers it includes, so ask for it explicitly.
+#include <Windows.h>
 #include <Geode/modify/CCEGLView.hpp>
 #else
 #include <objc/message.h>
 #endif // GEODE_IS_WINDOWS
 #include <Geode/modify/CCScheduler.hpp>
 
-#include <Geode/loader/GameEvent.hpp>
 #include <Geode/loader/SettingV3.hpp>
 
 using namespace geode::prelude;
@@ -30,21 +30,21 @@ WindowsZoomManager* WindowsZoomManager::get() {
 void WindowsZoomManager::togglePauseMenu() {
 	if (!isPaused) return;
 
-	CCNode* pauseLayer = CCScene::get()->getChildByID("PauseLayer");
+	CCNode* pauseLayer = getPauseLayerNode();
 	if (!pauseLayer) return;
 
 	pauseLayer->setVisible(!pauseLayer->isVisible());
 }
 
 void WindowsZoomManager::setPauseMenuVisible(bool visible) {
-	CCNode* pauseLayer = CCScene::get()->getChildByID("PauseLayer");
+	CCNode* pauseLayer = getPauseLayerNode();
 	if (!pauseLayer) return;
 
 	pauseLayer->setVisible(visible);
 }
 
 void WindowsZoomManager::setZoom(float zoom) {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
 	playLayer->setScale(zoom);
@@ -52,7 +52,7 @@ void WindowsZoomManager::setZoom(float zoom) {
 }
 
 void WindowsZoomManager::zoom(float delta) {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
 	// CCPoint mouseScreenPos = getMousePosOnScreen();
@@ -63,7 +63,7 @@ void WindowsZoomManager::zoom(float delta) {
 }
 
 void WindowsZoomManager::move(CCPoint delta) {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
 	CCPoint pos = playLayer->getPosition();
@@ -73,7 +73,7 @@ void WindowsZoomManager::move(CCPoint delta) {
 }
 
 void WindowsZoomManager::setPos(float x, float y) {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
 	playLayer->setPosition(CCPoint{ x, y });
@@ -82,7 +82,7 @@ void WindowsZoomManager::setPos(float x, float y) {
 }
 
 float WindowsZoomManager::getZoom() {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return 1.0f;
 
 	return playLayer->getScale();
@@ -106,7 +106,7 @@ CCPoint WindowsZoomManager::getMousePosOnNode(CCNode* node) {
 void WindowsZoomManager::update(float dt) {
 	if (!isPaused) return;
 
-	if (!CCScene::get()->getChildByID("PauseLayer")) {
+	if (!getPauseLayerNode()) {
 		this->onResume();
 		return;
 	}
@@ -141,22 +141,29 @@ void WindowsZoomManager::onPause() {
 	WindowsZoomManager::get()->isPanning = false;
 }
 
+// Geode 6 updated the CCKeyboardDispatcher members, so on Windows we ask the OS directly (same way
+// the middle mouse button is read in update()). Other platforms keep using the dispatcher.
+static bool isAltPressed() {
+#ifdef GEODE_IS_WINDOWS
+	return (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+#else
+	return CCKeyboardDispatcher::get()->getAltKeyPressed();
+#endif
+}
+
 void WindowsZoomManager::onScroll(float y, float x) {
 	if (!isPaused) return;
 
-	if (!CCScene::get()->getChildByID("PauseLayer")) {
+	if (!getPauseLayerNode()) {
 		this->onResume();
 		return;
 	}
 
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
-	if (SettingsManager::get()->altDisablesZoom) {
-		auto kb = CCKeyboardDispatcher::get();
-		if (kb->getAltKeyPressed()) {
-			return;
-		}
+	if (SettingsManager::get()->altDisablesZoom && isAltPressed()) {
+		return;
 	}
 	
 	float zoomDelta = SettingsManager::get()->zoomSensitivity * 0.1f;
@@ -179,7 +186,7 @@ void WindowsZoomManager::onScroll(float y, float x) {
 }
 
 void WindowsZoomManager::onScreenModified() {
-	CCNode* playLayer = CCScene::get()->getChildByID("PlayLayer");
+	CCNode* playLayer = getPlayLayerNode();
 	if (!playLayer) return;
 
 	clampPlayLayerPos(playLayer);
@@ -188,6 +195,12 @@ void WindowsZoomManager::onScreenModified() {
 
 class $modify(PauseLayer) {
 	void customSetup() {
+		// A PauseLayer is built every time the game is paused, so we mark the game as paused here.
+		// This replaces the PlayLayer::pauseGame / startGame / init hooks: their signatures
+		// changed in GD 2.2091, and the zoom state is also reset every frame by
+		// WindowsZoomManager::update() as soon as the PauseLayer disappears.
+		WindowsZoomManager::get()->onPause();
+
 		this->addEventListener(
             KeybindSettingPressedEventV3(Mod::get(), "toggle-menu"),
             [this](Keybind const& keybind, bool down, bool repeat, double timestamp) {
@@ -225,23 +238,6 @@ class $modify(PauseLayer) {
 	void onPracticeMode(CCObject* sender) {
 		WindowsZoomManager::get()->onResume();
 		PauseLayer::onPracticeMode(sender);
-	}
-};
-
-class $modify(PlayLayer) {
-	void pauseGame(bool p0) {
-		WindowsZoomManager::get()->onPause();
-		PlayLayer::pauseGame(p0);
-	}
-
-	void startGame() {
-		WindowsZoomManager::get()->onResume();
-		PlayLayer::startGame();
-	}
-
-	bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-		WindowsZoomManager::get()->onResume();
-		return PlayLayer::init(level, useReplay, dontCreateObjects);
 	}
 };
 

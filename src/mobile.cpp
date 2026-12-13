@@ -89,7 +89,8 @@ bool AndroidZoomLayer::init(CCNode* sceneLayer) {
 	this->setTouchEnabled(true);
 
 	m_backMenu->setTouchPriority(CCDirector::sharedDirector()->getTouchDispatcher()->getTargetPrio());
-	CCDirector::sharedDirector()->getTouchDispatcher()->registerForcePrio(m_backMenu, 2);
+	// GD 2.2091 / Geode 6: registerForcePrio takes an additional int. Vanilla GD passes 0 for it.
+	CCDirector::sharedDirector()->getTouchDispatcher()->registerForcePrio(m_backMenu, 2, 0);
 
 	geode::log::info("AndroidZoomLayer initialized!");
 	return true;
@@ -101,16 +102,16 @@ CCNode* AndroidZoomLayer::getSceneLayer() {
 
 CCNode* AndroidZoomLayer::getPlayLayer() {
 	if (auto sceneLayer = this->getSceneLayer()) {
-		return sceneLayer->getChildByID("PlayLayer");
+		if (auto playLayer = sceneLayer->getChildByID("PlayLayer")) return playLayer;
 	}
-	return nullptr;
+	return getPlayLayerNode();
 }
 
 CCNode* AndroidZoomLayer::getPauseLayer() {
 	if (auto sceneLayer = this->getSceneLayer()) {
-		return sceneLayer->getChildByID("PauseLayer");
+		if (auto pauseLayer = sceneLayer->getChildByID("PauseLayer")) return pauseLayer;
 	}
-	return nullptr;
+	return getPauseLayerNode();
 }
 
 void AndroidZoomLayer::registerWithTouchDispatcher() {
@@ -242,17 +243,36 @@ class $modify(AndroidZoomPauseLayer, PauseLayer) {
 	void customSetup() {
 		PauseLayer::customSetup();
 
-		auto rightButtonMenu = getChildByID("right-button-menu");
-
 		auto zoomButtonSprite = CircleButtonSprite::createWithSprite("zoom_button.png"_spr, 1.0f, CircleBaseColor::Green, CircleBaseSize::MediumAlt);
-		zoomButtonSprite->getTopNode()->setScale(1.0f);
+		if (!zoomButtonSprite) {
+			geode::log::error("Could not create the zoom button sprite");
+			return;
+		}
+
+		if (auto topNode = zoomButtonSprite->getTopNode()) topNode->setScale(1.0f);
 		zoomButtonSprite->setScale(0.6f);
 
 		auto zoomButton = CCMenuItemSpriteExtra::create(zoomButtonSprite, this, menu_selector(AndroidZoomPauseLayer::onZoomButton));
 		zoomButton->setID("zoom-button"_spr);
 
-		rightButtonMenu->addChild(zoomButton);
-		rightButtonMenu->updateLayout();
+		// Use the right button menu from Node IDs. The pause menu changed in GD 2.2091, so if that menu
+		// is missing we make our own in the bottom right corner instead of crashing.
+		if (auto rightButtonMenu = this->getChildByID("right-button-menu")) {
+			rightButtonMenu->addChild(zoomButton);
+			rightButtonMenu->updateLayout();
+		} else {
+			geode::log::warn("PauseLayer has no 'right-button-menu', using a fallback menu for the zoom button");
+
+			auto fallbackMenu = CCMenu::create();
+			fallbackMenu->setID("zoom-menu"_spr);
+			fallbackMenu->ignoreAnchorPointForPosition(false);
+			fallbackMenu->setContentSize(ccp(0, 0));
+			fallbackMenu->setPosition(ccp(CCDirector::get()->getWinSize().width, 0));
+
+			zoomButton->setPosition(ccp(-30, 30));
+			fallbackMenu->addChild(zoomButton);
+			this->addChild(fallbackMenu, 100);
+		}
 	}
 
 	void onZoomButton(CCObject* sender) {
