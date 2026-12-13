@@ -1,3 +1,10 @@
+# 1.5.0-beta.1
+- Ported to Geometry Dash 2.2091 and Geode 6.0.0 (requires Node IDs 1.24.0 or newer)
+- Desktop: the paused state is now detected from the pause menu itself instead of hooking `PlayLayer::pauseGame`, `startGame` and `init` (`PlayLayer::init` changed in 2.2091)
+- Mobile: updated the touch priority call for the new `registerForcePrio` signature
+- Mobile: the zoom button is now created safely, with a fallback menu in the bottom right corner if the pause menu layout changes
+- The PlayLayer and PauseLayer are now also found by type if their node IDs are missing
+
 # 1.4.0
 - Updated to Geode 5.6.1 *(Sorry for the delay guys!)*
 - Fixed several mobile issues where buttons stop working after zooming
