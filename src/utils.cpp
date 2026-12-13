@@ -24,7 +24,7 @@ void zoomPlayLayer(CCNode* playLayer, float delta, CCPoint screenAnchor) {
 	}
 
 	if (newScale < 1.0f) newScale = 1.0f;
-	
+
 	CCPoint deltaFromAnchorPrev = playLayer->getPosition() - anchorPoint;
 
 	playLayer->setPosition(anchorPoint);
@@ -62,11 +62,10 @@ float clamp(float d, float min, float max) {
 	return t > max ? max : t;
 }
 
-// Looks for a direct child of the scene by its type. Only live children of the current scene are touched.
+// Busca un hijo directo de la escena por tipo (usa CCArrayExt, que reemplaza a CCARRAY_FOREACH en Geode v5+).
 template <class T>
 static CCNode* findSceneChildByType(CCScene* scene) {
-	CCObject* child = nullptr;
-	CCARRAY_FOREACH(scene->getChildren(), child) {
+	for (auto child : CCArrayExt<CCNode*>(scene->getChildren())) {
 		if (auto node = typeinfo_cast<T*>(child)) return node;
 	}
 
